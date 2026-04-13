@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator
+
+from fastapi import FastAPI, HTTPException, status
+
+from .database import SettingsDep, init_db
+from .dependencies import RepositoryDep
+from .models import ApplicationCreate, ApplicationRead, ApplicationUpdate
+
+logger = logging.getLogger("job-tracker")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Run database initialisation on startup (idempotent — safe to call every start)."""
+    init_db()
+    yield
+
+
+app = FastAPI(
+    title="Job Application Tracker",
+    version="0.2.0",
+    description=(
+        "Track every stage of your job search — from first application to offer letter. "
+        "Backed by SQLite via SQLModel."
+    ),
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", tags=["diagnostics"])
+def health(settings: SettingsDep) -> dict[str, str]:
+    """Health check — returns service status and configured app name."""
+    return {"status": "ok", "app": settings.app_name}
+
+
+@app.get("/applications", response_model=list[ApplicationRead], tags=["applications"])
+def list_applications(
+    repository: RepositoryDep,
+    skip: int = 0,
+    limit: int = 100,
+) -> list[ApplicationRead]:
+    """List all job applications with optional pagination."""
+    return repository.list(skip=skip, limit=limit)
+
+
+@app.post(
+    "/applications",
+    response_model=ApplicationRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["applications"],
+)
+def create_application(
+    payload: ApplicationCreate,
+    repository: RepositoryDep,
+) -> ApplicationRead:
+    """Record a new job application."""
+    application = repository.create(payload)
+    logger.info(
+        "application.created id=%s company=%s position=%s",
+        application.id,
+        application.company,
+        application.position,
+    )
+    return application
+
+
+@app.get(
+    "/applications/{application_id}",
+    response_model=ApplicationRead,
+    tags=["applications"],
+)
+def read_application(application_id: int, repository: RepositoryDep) -> ApplicationRead:
+    """Retrieve a specific application by ID."""
+    application = repository.get(application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application with id {application_id} not found",
+        )
+    return application
+
+
+@app.patch(
+    "/applications/{application_id}",
+    response_model=ApplicationRead,
+    tags=["applications"],
+)
+def update_application(
+    application_id: int,
+    payload: ApplicationUpdate,
+    repository: RepositoryDep,
+) -> ApplicationRead:
+    """Partially update an application (e.g. advance status, add notes)."""
+    application = repository.update(application_id, payload)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application with id {application_id} not found",
+        )
+    logger.info(
+        "application.updated id=%s status=%s",
+        application.id,
+        application.status,
+    )
+    return application
+
+
+@app.delete(
+    "/applications/{application_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["applications"],
+)
+def delete_application(application_id: int, repository: RepositoryDep) -> None:
+    """Delete an application by ID."""
+    deleted = repository.delete(application_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application with id {application_id} not found",
+        )
+    logger.info("application.deleted id=%s", application_id)

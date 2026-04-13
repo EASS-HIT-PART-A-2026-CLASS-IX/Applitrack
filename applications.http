@@ -1,0 +1,150 @@
+### Job Application Tracker – REST Client playground
+### Works with VS Code REST Client extension or JetBrains HTTP Client.
+### Start the server first: uv run uvicorn job_tracker.app.main:app --reload
+
+@baseUrl = http://localhost:8000
+
+# ── Health ─────────────────────────────────────────────────────────────────
+
+### Health check
+GET {{baseUrl}}/health
+
+
+# ── List all applications ──────────────────────────────────────────────────
+
+### List applications (empty at start)
+GET {{baseUrl}}/applications
+
+
+# ── Create applications ────────────────────────────────────────────────────
+
+### Create – initial application to Stripe
+# @name stripe
+POST {{baseUrl}}/applications
+Content-Type: application/json
+
+{
+  "company": "Stripe",
+  "position": "Backend Engineer",
+  "status": "applied",
+  "applied_date": "2026-03-01",
+  "notes": "Referred by a friend on the payments team."
+}
+
+###
+
+### Create – screening stage at Notion
+# @name notion
+POST {{baseUrl}}/applications
+Content-Type: application/json
+
+{
+  "company": "Notion",
+  "position": "Software Engineer – Infrastructure",
+  "status": "screening",
+  "applied_date": "2026-03-05"
+}
+
+###
+
+### Create – offer received at Anthropic
+# @name anthropic
+POST {{baseUrl}}/applications
+Content-Type: application/json
+
+{
+  "company": "Anthropic",
+  "position": "Software Engineer",
+  "status": "offer",
+  "applied_date": "2026-02-10",
+  "notes": "Offer letter received. Deciding by end of week."
+}
+
+###
+
+### Create – validation failure: future applied_date (expect 422)
+POST {{baseUrl}}/applications
+Content-Type: application/json
+
+{
+  "company": "Future Corp",
+  "position": "Time Traveller",
+  "applied_date": "2099-01-01"
+}
+
+###
+
+### Create – validation failure: invalid status (expect 422)
+POST {{baseUrl}}/applications
+Content-Type: application/json
+
+{
+  "company": "Acme",
+  "position": "Engineer",
+  "applied_date": "2026-03-01",
+  "status": "ghosted"
+}
+
+
+# ── Read a single application ──────────────────────────────────────────────
+
+### Read application #1
+GET {{baseUrl}}/applications/1
+
+###
+
+### Read missing application (expect 404)
+GET {{baseUrl}}/applications/9999
+
+
+# ── Update (PATCH) ────────────────────────────────────────────────────────
+
+### Advance Stripe application to 'interview'
+PATCH {{baseUrl}}/applications/1
+Content-Type: application/json
+
+{
+  "status": "interview"
+}
+
+###
+
+### Add interview notes
+PATCH {{baseUrl}}/applications/1
+Content-Type: application/json
+
+{
+  "notes": "Technical screen scheduled for Friday."
+}
+
+###
+
+### Mark as rejected
+PATCH {{baseUrl}}/applications/1
+Content-Type: application/json
+
+{
+  "status": "rejected"
+}
+
+
+# ── Delete ────────────────────────────────────────────────────────────────
+
+### Delete application #2 (expect 204 No Content)
+DELETE {{baseUrl}}/applications/2
+
+###
+
+### Verify deletion (expect 404)
+GET {{baseUrl}}/applications/2
+
+###
+
+### Delete missing application (expect 404)
+DELETE {{baseUrl}}/applications/9999
+
+
+# ── List after changes ────────────────────────────────────────────────────
+
+### Final state of all applications
+GET {{baseUrl}}/applications

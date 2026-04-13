@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environment
+.venv/
+
+# Environment variables (contains secrets)
+.env
+
+# IDEs
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# SQLite data files — created at runtime, never committed
+data/
+
+# Alembic: track version files but ignore the compiled db
+# (migrations/versions/ is intentionally NOT ignored)
+
+# Generated OpenAPI contract
+contracts/

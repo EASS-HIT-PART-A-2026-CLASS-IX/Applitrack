@@ -1,0 +1,395 @@
+# Job Application Tracker
+
+A production-ready FastAPI microservice for tracking every stage of your job search — from the first application email to a signed offer letter.
+
+Built for **EX1 – FastAPI Foundations** (Engineering of Advanced Software Solutions) using FastAPI, Pydantic v2, SQLModel, SQLite, Alembic, pytest, and Docker.
+
+---
+
+## About the Application
+
+The **Job Application Tracker** is a REST API that lets you create and manage job applications throughout their lifecycle. Each application captures the company, role, current status, when you applied, and optional notes. The status can be advanced through stages as you hear back: `applied → screening → interview → offer`, or marked `rejected` / `withdrawn` at any point.
+
+The backend is intentionally thin and domain-focused — no frontend, no auth. It is designed to be **microservice #1** in a larger system (EX3 multi-service architecture): the HTTP contract is stable, the storage layer is swappable, and the validation logic is portable.
+
+---
+
+## Stack
+
+| Layer | Technology | Purpose |
+|-------|-----------|---------|
+| API framework | **FastAPI 0.115+** | Path operations, OpenAPI docs, status codes |
+| Data validation | **Pydantic v2** | Request/response schemas, field validators |
+| ORM / models | **SQLModel 0.0.38+** | Unified Pydantic + SQLAlchemy table definitions |
+| Database | **SQLite** (file-based) | Zero-config persistence for local dev |
+| Migrations | **Alembic 1.13+** | Schema versioning and reproducible upgrades |
+| Package manager | **uv** | Fast, lock-file-based dependency management |
+| Testing | **pytest + TestClient** | Isolated per-test SQLite databases |
+| Containerisation | **Docker** | Identical behaviour on any machine |
+
+---
+
+## Features
+
+- **Full CRUD** — list, create, read, update (PATCH), delete for job applications
+- **Status lifecycle** — six discrete stages enforced by an enum validator
+- **Field validation** — whitespace normalisation, future-date guard, required-field checks, max-length limits
+- **Partial updates** — PATCH only writes fields you supply (`exclude_unset=True`)
+- **SQLite persistence** — data survives server restarts, stored in `data/applications.db`
+- **Alembic migrations** — schema history tracked; no manual `CREATE TABLE` needed
+- **Hermetic tests** — every test gets a throwaway SQLite file via `tmp_path`; tests never touch the dev database
+- **Interactive docs** — Swagger UI at `/docs`, ReDoc at `/redoc`, machine-readable schema at `/openapi.json`
+- **Seed script** — populate the database with 5 realistic sample applications for demos
+- **REST Client playground** — `applications.http` for VS Code REST Client / JetBrains HTTP Client
+
+---
+
+## Database Model
+
+**Table:** `applications`
+
+| Column | Type | Constraints | Notes |
+|--------|------|-------------|-------|
+| `id` | `INTEGER` | PRIMARY KEY, auto-increment | Server-assigned |
+| `company` | `VARCHAR(200)` | NOT NULL | Stripped of whitespace |
+| `position` | `VARCHAR(200)` | NOT NULL | Stripped of whitespace |
+| `status` | `ENUM` | NOT NULL, default `applied` | One of six values |
+| `applied_date` | `DATE` | NOT NULL | Cannot be in the future |
+| `notes` | `VARCHAR(2000)` | NULL | Optional free-text field |
+
+**Status enum values:**
+
+```
+applied → screening → interview → offer
+                              ↘ rejected
+                  ↘ withdrawn  (any stage)
+```
+
+---
+
+## Project Structure
+
+```
+Project/
+├── .env                             # Local environment overrides (not committed)
+├── .env.example                     # Template — copy to .env on first setup
+├── .gitignore
+├── alembic.ini                      # Alembic configuration
+├── applications.http                # REST Client playground (bonus)
+├── Dockerfile
+├── pyproject.toml                   # Project metadata + dependencies
+├── uv.lock                          # Locked dependency versions (commit this)
+│
+├── app/                             # Application package
+│   ├── __init__.py
+│   ├── config.py                    # Pydantic Settings (JOB_TRACKER_* env vars)
+│   ├── database.py                  # Engine, get_session, init_db
+│   ├── dependencies.py              # FastAPI DI wiring (RepositoryDep)
+│   ├── main.py                      # FastAPI app + all route handlers
+│   ├── models.py                    # SQLModel table + Pydantic schemas
+│   └── repository_db.py             # SQLite-backed CRUD (swappable interface)
+│
+├── tests/
+│   ├── __init__.py
+│   ├── conftest.py                  # engine / session / client fixtures (per-test DB)
+│   └── test_applications.py        # 24 tests covering all endpoints and edge cases
+│
+├── scripts/
+│   ├── __init__.py
+│   ├── seed_db.py                   # Seed 5 sample applications (idempotent)
+│   └── export_openapi.py            # Export openapi.json to contracts/
+│
+├── migrations/
+│   ├── env.py                       # Alembic env (reads URL from app settings)
+│   ├── script.py.mako               # Migration file template
+│   └── versions/
+│       └── 119ee483df13_create_applications_table.py
+│
+└── data/                            # SQLite database files — gitignored
+    └── applications.db              # Created on first alembic upgrade / app start
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+```bash
+# Install uv (if not already installed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+exec "$SHELL" -l          # reload shell so uv is on PATH
+
+# Install Python 3.12
+uv python install 3.12
+```
+
+### First-time setup
+
+```bash
+# 1. Enter the project directory
+cd "Engineering of Advanced Software Solutions/Project"
+
+# 2. Install all dependencies (creates .venv automatically)
+uv sync
+
+# 3. Copy the env template
+cp .env.example .env
+
+# 4. Apply the database migration (creates data/applications.db)
+uv run alembic upgrade head
+```
+
+---
+
+## Run the API
+
+```bash
+uv run uvicorn app.main:app --reload
+```
+
+| URL | Description |
+|-----|-------------|
+| `http://127.0.0.1:8000/docs` | Interactive Swagger UI (try endpoints live) |
+| `http://127.0.0.1:8000/redoc` | ReDoc documentation |
+| `http://127.0.0.1:8000/health` | Health check |
+| `http://127.0.0.1:8000/applications` | List all applications |
+
+---
+
+## Main Endpoints
+
+| Method | Path | Status | Description |
+|--------|------|--------|-------------|
+| `GET` | `/health` | 200 | Service health check |
+| `GET` | `/applications` | 200 | List all applications (supports `skip`/`limit`) |
+| `POST` | `/applications` | 201 | Create a new application |
+| `GET` | `/applications/{id}` | 200 / 404 | Get a specific application |
+| `PATCH` | `/applications/{id}` | 200 / 404 | Partially update (status, notes, etc.) |
+| `DELETE` | `/applications/{id}` | 204 / 404 | Delete an application |
+
+### Request / Response example
+
+**POST /applications**
+```json
+{
+  "company": "Stripe",
+  "position": "Backend Engineer",
+  "status": "applied",
+  "applied_date": "2026-03-15",
+  "notes": "Referred by a friend."
+}
+```
+
+**Response 201**
+```json
+{
+  "id": 1,
+  "company": "Stripe",
+  "position": "Backend Engineer",
+  "status": "applied",
+  "applied_date": "2026-03-15",
+  "notes": "Referred by a friend."
+}
+```
+
+**PATCH /applications/1** (advance to interview stage)
+```json
+{ "status": "interview" }
+```
+
+**Response 200**
+```json
+{
+  "id": 1,
+  "company": "Stripe",
+  "position": "Backend Engineer",
+  "status": "interview",
+  "applied_date": "2026-03-15",
+  "notes": "Referred by a friend."
+}
+```
+
+### Valid status values
+
+| Value | Meaning |
+|-------|---------|
+| `applied` | Application submitted (default) |
+| `screening` | HR / phone screen scheduled |
+| `interview` | Technical or on-site interview |
+| `offer` | Offer received |
+| `rejected` | Rejected at any stage |
+| `withdrawn` | Withdrawn by the applicant |
+
+---
+
+## Tests
+
+```bash
+# Run all tests with verbose output
+uv run pytest tests -v
+
+# Run with summary only
+uv run pytest tests -q
+
+# Run a specific test
+uv run pytest tests/test_applications.py::test_patch_advances_status -v
+```
+
+The test suite has **24 tests** covering:
+
+| Area | Tests |
+|------|-------|
+| Health endpoint | 1 |
+| List applications | 2 |
+| Create — happy path | 6 |
+| Create — validation failures | 6 |
+| Read by ID | 2 |
+| Update (PATCH) | 4 |
+| Delete | 3 |
+
+**How test isolation works:** each test gets a brand-new SQLite database via pytest's `tmp_path` fixture. The FastAPI `get_session` dependency is overridden to point at that throwaway database. No shared state, no cleanup required.
+
+---
+
+## Seed Sample Data
+
+```bash
+uv run python -m scripts.seed_db
+```
+
+Populates the database with 5 applications across different status stages for demo purposes. Safe to re-run — skips if data already exists.
+
+---
+
+## REST Client Playground
+
+Open `applications.http` in **VS Code** (with the [REST Client extension](https://marketplace.visualstudio.com/items?itemName=humao.rest-client)) or any **JetBrains** IDE. It contains ready-to-run requests for every endpoint, including error scenarios (future date, invalid status).
+
+---
+
+## Docker
+
+```bash
+# Build the image
+docker build -t job-tracker .
+
+# Run the container (applies migrations automatically on start)
+docker run --rm -p 8000:8000 --name job-tracker job-tracker
+
+# Stop the container
+docker stop job-tracker
+```
+
+The container's CMD runs `alembic upgrade head` before starting uvicorn, so the database is always up-to-date.
+
+---
+
+## Alembic Migration Commands
+
+```bash
+# Apply all pending migrations (run once after setup, and after any new migration)
+uv run alembic upgrade head
+
+# Check current schema version
+uv run alembic current
+
+# Show migration history
+uv run alembic history --verbose
+
+# Generate a new migration after changing models.py
+uv run alembic revision --autogenerate -m "describe your change"
+
+# Roll back one migration
+uv run alembic downgrade -1
+```
+
+---
+
+## EX1 Submission Checklist
+
+| Requirement | Status | Notes |
+|-------------|--------|-------|
+| CRUD endpoints for core resource | ✅ | list, create, read, update (PATCH), delete at `/applications` |
+| In-memory data layer | ✅ | Session 03 baseline was in-memory |
+| SQLite persistence (Session 04) | ✅ | `repository_db.py` + SQLModel + Alembic |
+| Pydantic v2 validation | ✅ | Status enum, future-date guard, whitespace strip, length limits |
+| pytest + TestClient | ✅ | 24 tests, isolated per-test databases |
+| README | ✅ | This document |
+| uv environment setup documented | ✅ | Quick Start section above |
+| Docker packaging | ✅ | `Dockerfile` with `alembic upgrade head` on startup |
+| Seed script (bonus +5) | ✅ | `scripts/seed_db.py` — idempotent, 5 realistic applications |
+| `.http` playground (bonus) | ✅ | `applications.http` — covers all endpoints and error cases |
+
+---
+
+## Suggested Demo Flow
+
+1. **Start the server**
+   ```bash
+   uv run uvicorn app.main:app --reload
+   ```
+
+2. **Open Swagger UI** at `http://127.0.0.1:8000/docs` — show the auto-generated docs and schemas
+
+3. **Seed sample data**
+   ```bash
+   uv run python -m scripts.seed_db
+   ```
+
+4. **List all applications** — `GET /applications` — show the 5 seeded records
+
+5. **Create a new application** via Swagger or curl:
+   ```bash
+   curl -s -X POST http://localhost:8000/applications \
+     -H "Content-Type: application/json" \
+     -d '{"company":"Anthropic","position":"Software Engineer","applied_date":"2026-03-01"}' | python -m json.tool
+   ```
+
+6. **Advance status** — `PATCH /applications/{id}` with `{"status": "interview"}`
+
+7. **Trigger a validation error** — try creating with `"applied_date": "2099-01-01"` → 422
+
+8. **Delete an application** — `DELETE /applications/{id}` → 204, then GET → 404
+
+9. **Run tests** to prove everything is wired correctly:
+   ```bash
+   uv run pytest tests -v
+   ```
+
+10. **Show the database file** — open `data/applications.db` in DB Browser for SQLite to prove real persistence
+
+---
+
+## Environment Variables
+
+All settings use the `JOB_TRACKER_` prefix and can be set in `.env` or as shell environment variables.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `JOB_TRACKER_APP_NAME` | `Job Application Tracker` | Appears in `/health` and OpenAPI title |
+| `JOB_TRACKER_DEFAULT_PAGE_SIZE` | `20` | Reserved for future pagination |
+| `JOB_TRACKER_FEATURE_PREVIEW` | `false` | Feature flag for unreleased functionality |
+| `JOB_TRACKER_DATABASE_URL` | `sqlite:///./data/applications.db` | SQLAlchemy connection string |
+
+---
+
+## Architecture Notes
+
+### Repository pattern
+
+`app/repository_db.py` exposes a stable interface (`list / create / get / update / delete`). The FastAPI routes in `main.py` only call repository methods — they never touch SQLAlchemy directly. This boundary means:
+
+- **Storage swaps are drop-in** — replacing SQLite with PostgreSQL only changes `repository_db.py` and the `DATABASE_URL` env var
+- **Tests are clean** — the SQLModel session is injected via FastAPI's dependency override, so tests get a real (but throwaway) database without mocking anything
+- **Routes never change** — the HTTP contract is frozen; EX3's multi-service architecture can consume it as-is
+
+### Session 03 → Session 04 upgrade path taken
+
+| Before (Session 03) | After (Session 04, this commit) |
+|---------------------|---------------------------------|
+| In-memory `dict` repository | SQLite-backed `ApplicationRepository` |
+| Pydantic `BaseModel` models | SQLModel models with `table=True` |
+| No persistence across restarts | `data/applications.db` survives restarts |
+| No schema history | Alembic migrations in `migrations/versions/` |
+| `conftest.py` cleared an in-memory dict | `conftest.py` creates/destroys a temp SQLite DB per test |
