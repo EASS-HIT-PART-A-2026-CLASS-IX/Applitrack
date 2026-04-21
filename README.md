@@ -1,16 +1,18 @@
 # Job Application Tracker
 
-A production-ready FastAPI microservice for tracking every stage of your job search — from the first application email to a signed offer letter.
+A full-stack job search tracker built across EX1 (FastAPI backend) and EX2 (Streamlit dashboard).
 
-Built for **EX1 – FastAPI Foundations** (Engineering of Advanced Software Solutions) using FastAPI, Pydantic v2, SQLModel, SQLite, Alembic, pytest, and Docker.
+Built for **EX1 & EX2 – Engineering of Advanced Software Solutions** using FastAPI, Pydantic v2, SQLModel, SQLite, Alembic, Streamlit, httpx, pytest, and Docker.
 
 ---
 
 ## About the Application
 
-The **Job Application Tracker** is a REST API that lets you create and manage job applications throughout their lifecycle. Each application captures the company, role, current status, when you applied, and optional notes. The status can be advanced through stages as you hear back: `applied → screening → interview → offer`, or marked `rejected` / `withdrawn` at any point.
+The **Job Application Tracker** lets you manage every stage of your job search — from the first application email to a signed offer letter. The backend is a thin, domain-focused REST API; the frontend is a Streamlit dashboard that talks to it over HTTP and never touches the database directly.
 
-The backend is intentionally thin and domain-focused — no frontend, no auth. It is designed to be **microservice #1** in a larger system (EX3 multi-service architecture): the HTTP contract is stable, the storage layer is swappable, and the validation logic is portable.
+Status lifecycle: `applied → screening → interview → offer`, or `rejected` / `withdrawn` at any point.
+
+The service is designed as **microservice #1** in a larger system (EX3 multi-service architecture): the HTTP contract is stable, the storage layer is swappable, and the validation logic is portable.
 
 ---
 
@@ -23,8 +25,10 @@ The backend is intentionally thin and domain-focused — no frontend, no auth. I
 | ORM / models | **SQLModel 0.0.38+** | Unified Pydantic + SQLAlchemy table definitions |
 | Database | **SQLite** (file-based) | Zero-config persistence for local dev |
 | Migrations | **Alembic 1.13+** | Schema versioning and reproducible upgrades |
+| Dashboard | **Streamlit** | Browser-based UI — list, filter, add, update, export |
+| HTTP client | **httpx** | Typed client used by the dashboard |
 | Package manager | **uv** | Fast, lock-file-based dependency management |
-| Testing | **pytest + TestClient** | Isolated per-test SQLite databases |
+| Testing | **pytest + TestClient** | Isolated per-test SQLite databases + mocked client tests |
 | Containerisation | **Docker** | Identical behaviour on any machine |
 
 ---
@@ -80,19 +84,25 @@ Project/
 ├── pyproject.toml                   # Project metadata + dependencies
 ├── uv.lock                          # Locked dependency versions (commit this)
 │
-├── app/                             # Application package
+├── app/                             # Backend package
 │   ├── __init__.py
 │   ├── config.py                    # Pydantic Settings (JOB_TRACKER_* env vars)
 │   ├── database.py                  # Engine, get_session, init_db
 │   ├── dependencies.py              # FastAPI DI wiring (RepositoryDep)
-│   ├── main.py                      # FastAPI app + all route handlers
+│   ├── main.py                      # FastAPI app + CORS + all route handlers
 │   ├── models.py                    # SQLModel table + Pydantic schemas
 │   └── repository_db.py             # SQLite-backed CRUD (swappable interface)
+│
+├── frontend/                        # EX2 — Streamlit dashboard
+│   ├── __init__.py
+│   ├── client.py                    # Typed httpx wrapper for the API
+│   └── dashboard.py                 # Streamlit page (list, filter, add, update, export)
 │
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py                  # engine / session / client fixtures (per-test DB)
-│   └── test_applications.py        # 24 tests covering all endpoints and edge cases
+│   ├── test_applications.py        # 24 tests — all backend endpoints and edge cases
+│   └── test_frontend.py            # 6 tests — client layer (mocked httpx transport)
 │
 ├── scripts/
 │   ├── __init__.py
@@ -154,6 +164,41 @@ uv run uvicorn app.main:app --reload
 | `http://127.0.0.1:8000/redoc` | ReDoc documentation |
 | `http://127.0.0.1:8000/health` | Health check |
 | `http://127.0.0.1:8000/applications` | List all applications |
+
+---
+
+## Run the Streamlit Dashboard (EX2)
+
+The dashboard is a separate process that talks to the API over HTTP. Run both side-by-side in two terminals:
+
+**Terminal 1 — API backend**
+```bash
+uv run uvicorn app.main:app --reload
+```
+
+**Terminal 2 — Streamlit dashboard**
+```bash
+uv run streamlit run frontend/dashboard.py
+```
+
+Then open **http://localhost:8501** in your browser.
+
+> Tip: seed some sample data first so the dashboard has entries to display:
+> ```bash
+> uv run python -m scripts.seed_db
+> ```
+
+### Dashboard features
+
+| Feature | Where |
+|---------|-------|
+| Summary metrics (total, active pipeline, offers, rejections) | Top of the page |
+| Filter by status and search by company / position | Sidebar |
+| Scrollable applications table | Main area |
+| Add a new application | "Add new application" expander |
+| Update an application's status | "Update application status" expander |
+| Delete an application | "Delete application" expander |
+| **Export visible applications to CSV** | "Export to CSV" section (small extra) |
 
 ---
 
@@ -232,23 +277,33 @@ uv run pytest tests -v
 # Run with summary only
 uv run pytest tests -q
 
-# Run a specific test
-uv run pytest tests/test_applications.py::test_patch_advances_status -v
+# Run only backend tests
+uv run pytest tests/test_applications.py -v
+
+# Run only frontend client tests (bonus)
+uv run pytest tests/test_frontend.py -v
 ```
 
-The test suite has **24 tests** covering:
+The test suite has **30 tests** covering:
 
-| Area | Tests |
-|------|-------|
-| Health endpoint | 1 |
-| List applications | 2 |
-| Create — happy path | 6 |
-| Create — validation failures | 6 |
-| Read by ID | 2 |
-| Update (PATCH) | 4 |
-| Delete | 3 |
+| File | Area | Tests |
+|------|------|-------|
+| `test_applications.py` | Health endpoint | 1 |
+| `test_applications.py` | List applications | 2 |
+| `test_applications.py` | Create — happy path | 6 |
+| `test_applications.py` | Create — validation failures | 6 |
+| `test_applications.py` | Read by ID | 2 |
+| `test_applications.py` | Update (PATCH) | 4 |
+| `test_applications.py` | Delete | 3 |
+| `test_frontend.py` | Client — list | 2 |
+| `test_frontend.py` | Client — create | 1 |
+| `test_frontend.py` | Client — update status | 1 |
+| `test_frontend.py` | Client — delete | 1 |
+| `test_frontend.py` | Full lifecycle workflow | 1 |
 
-**How test isolation works:** each test gets a brand-new SQLite database via pytest's `tmp_path` fixture. The FastAPI `get_session` dependency is overridden to point at that throwaway database. No shared state, no cleanup required.
+**Backend test isolation:** each test gets a brand-new SQLite database via pytest's `tmp_path` fixture. The FastAPI `get_session` dependency is overridden to point at that throwaway database. No shared state, no cleanup required.
+
+**Frontend test isolation:** all HTTP calls are intercepted by `httpx.MockTransport` — no live server or network required.
 
 ---
 
@@ -323,6 +378,19 @@ uv run alembic downgrade -1
 
 ---
 
+## EX2 Submission Checklist
+
+| Requirement | Status | Notes |
+|-------------|--------|-------|
+| Reuse EX1 API as-is | Done | API contract unchanged; only CORS middleware added |
+| List existing entries in under a minute | Done | Streamlit dashboard shows all applications on load |
+| Add a new entry in under a minute | Done | "Add new application" expander with a guided form |
+| One small extra | Done | **Export to CSV** — download filtered applications as a `.csv` file |
+| Side-by-side run documentation | Done | "Run the Streamlit Dashboard" section above |
+| Bonus: automate one interface workflow | Done | `tests/test_frontend.py` — 6 tests including a full lifecycle workflow via mocked httpx |
+
+---
+
 ## Suggested Demo Flow
 
 1. **Start the server**
@@ -359,6 +427,24 @@ uv run alembic downgrade -1
 
 10. **Show the database file** — open `data/applications.db` in DB Browser for SQLite to prove real persistence
 
+### EX2 Demo extension (Streamlit dashboard)
+
+11. **Open the dashboard** — in a second terminal:
+    ```bash
+    uv run streamlit run frontend/dashboard.py
+    ```
+    Navigate to **http://localhost:8501**
+
+12. **Observe metrics** — total applications, active pipeline, offer/rejection counts update live
+
+13. **Filter by status** — use the sidebar multiselect to narrow down to `interview` or `offer`
+
+14. **Add an application** — expand "Add new application", fill in the form, click Save — the table refreshes automatically
+
+15. **Advance a status** — expand "Update application status", pick the entry, choose `interview`, click Apply
+
+16. **Export to CSV** — scroll to "Export to CSV" and click the download button — open the file in a spreadsheet
+
 ---
 
 ## Environment Variables
@@ -371,6 +457,8 @@ All settings use the `JOB_TRACKER_` prefix and can be set in `.env` or as shell 
 | `JOB_TRACKER_DEFAULT_PAGE_SIZE` | `20` | Reserved for future pagination |
 | `JOB_TRACKER_FEATURE_PREVIEW` | `false` | Feature flag for unreleased functionality |
 | `JOB_TRACKER_DATABASE_URL` | `sqlite:///./data/applications.db` | SQLAlchemy connection string |
+| `JOB_TRACKER_API_BASE_URL` | `http://localhost:8000` | Base URL used by the Streamlit dashboard |
+| `JOB_TRACKER_TRACE_ID` | `ui-streamlit` | X-Trace-Id header sent by the dashboard |
 
 ---
 
@@ -383,6 +471,14 @@ All settings use the `JOB_TRACKER_` prefix and can be set in `.env` or as shell 
 - **Storage swaps are drop-in** — replacing SQLite with PostgreSQL only changes `repository_db.py` and the `DATABASE_URL` env var
 - **Tests are clean** — the SQLModel session is injected via FastAPI's dependency override, so tests get a real (but throwaway) database without mocking anything
 - **Routes never change** — the HTTP contract is frozen; EX3's multi-service architecture can consume it as-is
+
+### Frontend layer (EX2)
+
+`frontend/client.py` wraps every API endpoint in a typed Python function — the dashboard imports these functions and never constructs raw HTTP requests. This means:
+
+- **One place to change** — base URL, timeout, and headers are set once in `UISettings`
+- **Testable in isolation** — `httpx.MockTransport` intercepts calls in `test_frontend.py` with no live server needed
+- **Dashboard stays readable** — `dashboard.py` only calls `list_applications()`, `create_application(...)`, etc.
 
 ### Session 03 → Session 04 upgrade path taken
 

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 
 from .database import SettingsDep, init_db
 from .dependencies import RepositoryDep
@@ -23,12 +24,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title="Job Application Tracker",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Track every stage of your job search — from first application to offer letter. "
         "Backed by SQLite via SQLModel."
     ),
     lifespan=lifespan,
+)
+
+# Allow the Streamlit dashboard (port 8501) to call this API from the browser.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:8501", "http://127.0.0.1:8501"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
