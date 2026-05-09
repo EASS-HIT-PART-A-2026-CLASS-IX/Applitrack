@@ -1,0 +1,58 @@
+services:
+  api:
+    build: .
+    command: >
+      sh -c "uv run alembic upgrade head &&
+             uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    environment:
+      - JOB_TRACKER_DATABASE_URL=sqlite:///./data/applications.db
+      - JOB_TRACKER_REDIS_URL=redis://redis:6379/0
+      - JOB_TRACKER_RATE_LIMIT_PER_MINUTE=60
+      - JOB_TRACKER_JWT_SECRET=${JOB_TRACKER_JWT_SECRET:-change-me-in-production}
+      - JOB_TRACKER_API_BASE_URL=http://api:8000
+    volumes:
+      - job-tracker-data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  worker:
+    build: .
+    command: uv run arq app.worker.WorkerSettings
+    environment:
+      - JOB_TRACKER_DATABASE_URL=sqlite:///./data/applications.db
+      - JOB_TRACKER_REDIS_URL=redis://redis:6379/0
+      - JOB_TRACKER_API_BASE_URL=http://api:8000
+    volumes:
+      - job-tracker-data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  job-tracker-data:
